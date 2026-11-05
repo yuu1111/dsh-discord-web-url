@@ -1,0 +1,11 @@
+# dsh-discord-web-url layer.
+#
+# Adds one plugin row. Once the Loader settles, the plugin posts the
+# token-bearing Web GUI URL to a Discord webhook. Both values are edited on
+# this bundle's page in Plugins: the URL is saved into this row, and the
+# webhook is saved into the credential store under `webhookRef`
+# (default `DSH_DISCORD_WEBHOOK_URL`), never into a settings file. The row id
+# doubles as the settings namespace, so it must stay `discord-web-url`.
+- insert:
+    - id: discord-web-url
+      name: dsh-discord-web-url

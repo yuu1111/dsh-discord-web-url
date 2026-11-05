@@ -1,0 +1,18 @@
+{
+	"extends": "@yuu1111/tsconfig/base.json",
+	"compilerOptions": {
+		"jsx": "react-jsx",
+		"types": [
+			"node"
+		],
+		"lib": [
+			"ESNext",
+			"DOM"
+		]
+	},
+	"include": [
+		"src",
+		"tests",
+		"*.ts"
+	]
+}
