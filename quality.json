@@ -2,17 +2,11 @@
 	"$schema": "./node_modules/@yuu1111/quality-check/schema.json",
 	"baseline": false,
 	"failOnWarnings": true,
-	"biome": {
-		"enabled": true
-	},
-	"typecheck": {
-		"enabled": true
-	},
-	"knip": {
-		"enabled": true
-	},
-	"code-style-check": {
-		"enabled": true,
+	"biome": true,
+	"oxlint": true,
+	"typecheck": true,
+	"knip": true,
+	"code": {
 		"includes": [
 			"**",
 			"!lib/**"
@@ -22,8 +16,7 @@
 			"spacing": "error"
 		}
 	},
-	"comment-check": {
-		"enabled": true,
+	"comment": {
 		"includes": [
 			"**",
 			"!lib/**"
@@ -35,8 +28,7 @@
 			"content": "error"
 		}
 	},
-	"document-style-check": {
-		"enabled": true,
+	"markdown": {
 		"includes": [
 			"**",
 			"!lib/**"
@@ -44,23 +36,60 @@
 		"rules": {
 			"preset": "all",
 			"whitespace": "error",
-			"typography": "error",
-			"structure": "error",
-			"content": "error"
+			"content": "error",
+			"emphasis-marker": "error",
+			"full-width-alphanumeric": "error",
+			"japanese-comma": "error",
+			"japanese-period": "error",
+			"blockquote-blank": "error",
+			"code-fence-language": "error",
+			"command-prompt": "error",
+			"duplicate-heading": "error",
+			"emphasis-as-heading": "error",
+			"fence-blank-lines": "error",
+			"fence-style": "error",
+			"first-line-heading": "error",
+			"heading-blank-lines": "error",
+			"heading-indent": "error",
+			"heading-level-jump": "error",
+			"heading-space": "error",
+			"heading-trailing-punctuation": "error",
+			"indented-code-block": "error",
+			"list-blank-lines": "error",
+			"list-indent": "error",
+			"list-marker-consistency": "error",
+			"list-marker-space": "error",
+			"ordered-list-marker": "error",
+			"setext-heading": "error",
+			"single-top-level-heading": "error",
+			"table-blank-lines": "error",
+			"table-column-count": "error",
+			"table-style": "error",
+			"thematic-break-style": "error"
 		}
 	},
-	"tsdoc-check": {
-		"enabled": true,
+	"tsdoc": {
 		"includes": [
 			"**",
 			"!lib/**"
 		],
 		"rules": {
 			"preset": "all",
-			"syntax": "error",
-			"documentation": "error",
-			"contract": "error",
-			"suppression": "error"
+			"blank-line-before-tags": "error",
+			"orphan-doc": "error",
+			"single-line-doc": "error",
+			"tsdoc-syntax": "error",
+			"tsdoc-tag": "error",
+			"deprecated-without-guidance": "error",
+			"missing-doc": "error",
+			"missing-returns": "error",
+			"param-mismatch": "error",
+			"param-order": "error",
+			"param-untagged": "error",
+			"type-param-mismatch": "error",
+			"type-param-untagged": "error",
+			"suppression": "error",
+			"suppression-unused": "error"
 		}
 	}
 }
