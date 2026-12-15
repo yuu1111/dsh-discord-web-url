@@ -83,7 +83,7 @@ function createHost(options: {
 			? options.credentials
 			: { DSH_DISCORD_WEBHOOK_URL: webhook };
 	return {
-		root: options.root ?? {},
+		[Symbol.for("cordis.root")]: options.root ?? {},
 		launchEnvironment: {
 			get: (name: string) => {
 				const value = env[name];

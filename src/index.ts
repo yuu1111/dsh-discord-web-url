@@ -146,6 +146,7 @@ export interface HostContext {
 	 * プロセスの root コンテキスト
 	 */
 	readonly root: object;
+	readonly [key: symbol]: object | undefined;
 
 	/**
 	 * 起動時の環境変数の控え DSH の CLI 以外から組んだ構成では無い
@@ -241,7 +242,8 @@ async function post(webhook: string, url: string): Promise<void> {
  */
 export function apply(ctx: HostContext, config: Config): void {
 	const announce = async (): Promise<void> => {
-		if (ANNOUNCED_ROOTS.has(ctx.root)) {
+		const root = ctx[Symbol.for("cordis.root")] ?? ctx.root;
+		if (ANNOUNCED_ROOTS.has(root)) {
 			return;
 		}
 		const ref = webhookRefOf(config.webhookRef.get());
@@ -255,7 +257,7 @@ export function apply(ctx: HostContext, config: Config): void {
 			console.warn(`${LOG_PREFIX} no Web GUI URL to post; set url`);
 			return;
 		}
-		ANNOUNCED_ROOTS.add(ctx.root);
+		ANNOUNCED_ROOTS.add(root);
 		await post(webhook, ctx.connection.authenticatedUrl(baseUrl));
 	};
 	const report = (error: unknown): void => {
