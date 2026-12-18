@@ -1,8 +1,7 @@
 /**
  * ホスト側の本体
  *
- * Loader の構成が落ち着いてから 起動トークン付きの Web GUI の URL を Discord の Webhook へ1度だけ投稿する
- * トークンは Connection が持つため URL は `connection.authenticatedUrl()` で組み立てる
+ * Web GUI の起動時に Token Provider が作ったログイン URL を Discord の Webhook へ1度だけ投稿する
  * Webhook の URL は秘密値なので設定には参照名だけを置き 値は認証情報ストアから読む
  */
 
@@ -102,40 +101,11 @@ interface Credentials {
 }
 
 /**
- * Connection サービスの面
+ * Web GUI の入口 URL
  */
-interface Connection {
-	/**
-	 * 起動トークンを URL へ付ける
-	 *
-	 * @param baseUrl - トークンを付ける前の URL
-	 * @returns トークン付きの URL
-	 */
-	authenticatedUrl(baseUrl: string): string;
-}
-
-/**
- * Loader サービスの面
- */
-interface Loader {
-	/**
-	 * 構成が落ち着くまで待つ
-	 *
-	 * @returns 落ち着いたら解決する Promise
-	 */
-	await(): Promise<unknown>;
-}
-
-/**
- * Web GUI サービスの面
- */
-interface WebApp {
-	/**
-	 * Web GUI が公開している URL を返す
-	 *
-	 * @returns 公開 URL
-	 */
-	getAdvertisedUrl(): string;
+interface WebEntryUrl {
+	readonly label: string;
+	readonly url: string;
 }
 
 /**
@@ -154,9 +124,15 @@ export interface HostContext {
 	readonly launchEnvironment?: LaunchEnvironment | undefined;
 
 	/**
-	 * Connection サービス
+	 * Web GUI の入口 URL の収集を購読する
+	 *
+	 * @param event - 入口 URL の収集イベント
+	 * @param listener - 入口 URL のリスナー
 	 */
-	readonly connection: Connection;
+	on(
+		event: "webserver/entry-url",
+		listener: (baseUrl: string, entries: readonly WebEntryUrl[]) => void,
+	): void;
 
 	/**
 	 * 任意のサービスを名前で読む
@@ -170,7 +146,7 @@ export interface HostContext {
 /**
  * 依存するサービス
  */
-export const inject = ["connection"];
+export const inject = ["webServer"];
 
 /**
  * 空でない値だけを残す
@@ -203,17 +179,31 @@ async function readWebhook(
 /**
  * 投稿する URL を決める
  *
- * @param ctx - ホスト側 cordis コンテキスト
- * @param config - プラグインの設定
- * @returns トークンを付ける前の URL 決められなければ undefined
+ * @param entries - Web GUI 起動時に収集された入口 URL
+ * @param override - 設定された Web GUI の URL
+ * @returns トークン付きの URL 決められなければ undefined
  */
-function resolveBaseUrl(ctx: HostContext, config: Config): string | undefined {
-	const url = config.url.get();
-	if (url !== undefined && url !== "") {
-		return url;
+function resolveEntryUrl(
+	entries: readonly WebEntryUrl[],
+	override: string | undefined,
+): string | undefined {
+	const entry = entries.find(({ label }) => label === "dsh web");
+	if (entry === undefined) {
+		return undefined;
 	}
-	const webApp = ctx.get("webApp") as WebApp | undefined;
-	return webApp?.getAdvertisedUrl();
+	const token = new URL(entry.url).searchParams.get("token");
+	if (!token) {
+		return undefined;
+	}
+	if (!override) {
+		return entry.url;
+	}
+	const url = URL.parse(override);
+	if (url?.protocol !== "http:" && url?.protocol !== "https:") {
+		throw new Error("configured Web GUI URL must use HTTP or HTTPS");
+	}
+	url.searchParams.set("token", token);
+	return url.href;
 }
 
 /**
@@ -241,7 +231,7 @@ async function post(webhook: string, url: string): Promise<void> {
  * @param config - プラグインの設定
  */
 export function apply(ctx: HostContext, config: Config): void {
-	const announce = async (): Promise<void> => {
+	const announce = async (entries: readonly WebEntryUrl[]): Promise<void> => {
 		const root = ctx[Symbol.for("cordis.root")] ?? ctx.root;
 		if (ANNOUNCED_ROOTS.has(root)) {
 			return;
@@ -252,20 +242,27 @@ export function apply(ctx: HostContext, config: Config): void {
 			console.warn(`${LOG_PREFIX} ${ref} is not set; skipping`);
 			return;
 		}
-		const baseUrl = resolveBaseUrl(ctx, config);
-		if (baseUrl === undefined) {
-			console.warn(`${LOG_PREFIX} no Web GUI URL to post; set url`);
+		const url = resolveEntryUrl(entries, config.url.get());
+		if (url === undefined) {
+			console.warn(
+				`${LOG_PREFIX} no token-bearing Web GUI URL to post; skipping`,
+			);
+			return;
+		}
+		if (ANNOUNCED_ROOTS.has(root)) {
 			return;
 		}
 		ANNOUNCED_ROOTS.add(root);
-		await post(webhook, ctx.connection.authenticatedUrl(baseUrl));
+		await post(webhook, url);
 	};
 	const report = (error: unknown): void => {
 		const reason = error instanceof Error ? error.message : String(error);
 		console.warn(`${LOG_PREFIX} could not post to Discord: ${reason}`);
 	};
-	// 構成の途中で送ると起動に失敗したプロセスのトークンを流しうるため web-app の URL 表示と同じく落ち着くのを待つ
-	const loader = ctx.get("loader") as Loader | undefined;
-	const settled = loader === undefined ? Promise.resolve() : loader.await();
-	settled.then(announce).catch(report);
+	ctx.on("webserver/entry-url", (_baseUrl, entries) => {
+		// 同期的に読むと後続の Token Provider が追加する入口を取りこぼす
+		queueMicrotask(() => {
+			void announce(entries).catch(report);
+		});
+	});
 }

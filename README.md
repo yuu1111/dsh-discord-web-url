@@ -10,11 +10,15 @@ A [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) plugin tha
 
 ## Install
 
+Requires DSH `0.3.0-rc.2` or a compatible `0.3.x` release.
+
 ```powershell
 dsh plugin --profile web add dsh-discord-web-url
 ```
 
 Restart `dsh web` after installing.
+
+Leave WebApp’s `printUrl` enabled (the default) if the browser will not open automatically. DSH does not announce a startup URL when both terminal output and browser handoff are disabled, so the plugin will not post.
 
 ## Configure
 
@@ -35,8 +39,8 @@ Anyone holding the posted URL can sign in to the GUI as owner. Post only to a ch
 
 ## How it works
 
-- The host half injects `connection` and waits for the Loader to settle, the same point at which `web-app` prints its URL line, so a process that fails to compose never leaks its token
-- `connection.authenticatedUrl()` appends the launch token to the configured or advertised URL
+- The host half reads the Token Provider’s login URL from `webserver/entry-url` when WebApp announces startup. Without that entry, it skips the post
+- If a Web GUI URL is configured, the plugin applies the launch token to that URL instead
 - The post happens once per process; reloading the patch layer does not repost
 - A failed post is logged as a warning and never fails startup
 - The browser half registers this bundle's page in the `plugins.bundle.config` slot. The URL is a staged settings field, and the webhook is a write-only secret field written through `remote.credentials`, as the built-in web-search page does for its API key

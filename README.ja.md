@@ -10,11 +10,15 @@
 
 ## 導入
 
+DSH `0.3.0-rc.2` または互換性のある `0.3.x` が必要
+
 ```powershell
 dsh plugin --profile web add dsh-discord-web-url
 ```
 
 導入後は `dsh web` を再起動する
+
+ブラウザーを自動で開かない構成では WebApp の `printUrl` を既定の有効のままにする 端末への URL 表示もブラウザーの自動起動も無効な場合 DSH は起動 URL を通知しないため Discord への投稿も行われない
 
 ## 設定
 
@@ -35,8 +39,8 @@ Tailscale Serve の場合は Web GUI の URL に `https://host.tailnet.ts.net:30
 
 ## 仕組み
 
-- ホスト側は `connection` を待ち Loader が落ち着いてから投稿する `web-app` が URL を表示するのと同じ時点なので 構成に失敗したプロセスのトークンは流れない
-- `connection.authenticatedUrl()` が設定または公開 URL へ起動トークンを付ける
+- WebApp の起動時に `webserver/entry-url` から Token Provider のログイン URL を受け取る ログイン URL がなければ投稿しない
+- Web GUI の URL を設定している場合は その URL に起動トークンを付けて投稿する
 - 投稿はプロセスごとに1度だけで patch の再読込では送り直さない
 - 投稿の失敗は警告に留め 起動は止めない
 - ブラウザ側は `plugins.bundle.config` スロットへこの bundle の設定面を登録する URL は下書きを溜めて保存する設定フィールド Webhook は `remote.credentials` へ書く書き込み専用のフィールドで 組み込みの Web 検索の API キーと同じ扱い

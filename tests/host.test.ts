@@ -20,7 +20,6 @@ interface ResolvedConfig {
 const moduleUrl = new URL("../lib/index.js", import.meta.url).href;
 const hostModule = await vi.importActual<{
 	apply(ctx: unknown, config: ResolvedConfig): void;
-	inject: string[];
 	Config: ((value: unknown) => ResolvedConfig) & { toJSON(): unknown };
 }>(moduleUrl);
 
@@ -67,14 +66,14 @@ function live<T>(initial: T): Live<T> & { set(value: T): void } {
 /**
  * テスト1件分のホスト実行環境を作る
  *
- * @param options - 認証情報 環境変数 公開 URL Loader の有無
+ * @param options - 認証情報 環境変数 公開 URL 起動トークンの有無
  * @returns プラグインへ渡すコンテキスト
  */
 function createHost(options: {
 	credentials?: Record<string, string> | undefined;
 	env?: Record<string, string>;
 	advertised?: string;
-	loader?: Promise<unknown>;
+	token?: boolean;
 	root?: object;
 }) {
 	const env = options.env ?? {};
@@ -82,6 +81,10 @@ function createHost(options: {
 		"credentials" in options
 			? options.credentials
 			: { DSH_DISCORD_WEBHOOK_URL: webhook };
+
+	type Entry = { label: string; url: string; open: boolean };
+
+	let onEntryUrl: ((base: string, entries: Entry[]) => void) | undefined;
 	return {
 		[Symbol.for("cordis.root")]: options.root ?? {},
 		launchEnvironment: {
@@ -90,8 +93,21 @@ function createHost(options: {
 				return value === undefined ? undefined : { value };
 			},
 		},
-		connection: {
-			authenticatedUrl: (url: string) => `${url}?token=TEST`,
+		connection: {},
+		on(_event: "webserver/entry-url", listener: typeof onEntryUrl) {
+			onEntryUrl = listener;
+		},
+		ready() {
+			const base = options.advertised ?? "http://127.0.0.1:3080/";
+			const entries: Entry[] = [{ label: "Other", url: base, open: true }];
+			onEntryUrl?.(base, entries);
+			if (options.token !== false) {
+				entries.push({
+					label: "dsh web",
+					url: `${base}?token=TEST`,
+					open: true,
+				});
+			}
 		},
 		get(name: string) {
 			if (name === "credentials" && credentials !== undefined) {
@@ -102,17 +118,21 @@ function createHost(options: {
 					},
 				};
 			}
-			if (name === "loader" && options.loader !== undefined) {
-				const loader = options.loader;
-				return { await: () => loader };
-			}
-			if (name === "webApp" && options.advertised !== undefined) {
-				const advertised = options.advertised;
-				return { getAdvertisedUrl: () => advertised };
+			if (name === "webApp") {
+				return { getAdvertisedUrl: () => "http://127.0.0.1:3080/" };
 			}
 			return undefined;
 		},
 	};
+}
+
+function start(
+	options: Parameters<typeof createHost>[0],
+	config: ResolvedConfig,
+) {
+	const ctx = createHost(options);
+	hostModule.apply(ctx, config);
+	ctx.ready();
 }
 
 /**
@@ -145,36 +165,32 @@ describe("設定スキーマ", () => {
 	test("設定面が読み直せる形へ直列化できる", () => {
 		expect(hostModule.Config.toJSON()).toBeDefined();
 	});
-
-	test("Connection を待つ", () => {
-		expect(hostModule.inject).toEqual(["connection"]);
-	});
 });
 
 describe("apply", () => {
 	test("設定した URL へトークンを付けて認証情報の Webhook へ投稿する", async () => {
-		hostModule.apply(
-			createHost({ loader: Promise.resolve() }),
-			hostModule.Config({ url: "https://host.example:3080/" }),
+		start(
+			{},
+			hostModule.Config({ url: "https://host.example:3080/app/?view=chat" }),
 		);
 		await flush();
 
 		expect(received).toHaveLength(1);
 		expect(received[0]?.path).toBe("/hook");
 		expect(JSON.parse(received[0]?.body ?? "")).toEqual({
-			content: "dsh web: <https://host.example:3080/?token=TEST>",
+			content: "dsh web: <https://host.example:3080/app/?view=chat&token=TEST>",
 		});
 	});
 
 	test("URL を省略すると Web GUI の公開 URL を使う", async () => {
-		hostModule.apply(
-			createHost({ advertised: "http://127.0.0.1:3080/" }),
+		start(
+			{ advertised: "http://advertised.example:3080/" },
 			hostModule.Config({}),
 		);
 		await flush();
 
 		expect(JSON.parse(received[0]?.body ?? "").content).toBe(
-			"dsh web: <http://127.0.0.1:3080/?token=TEST>",
+			"dsh web: <http://advertised.example:3080/?token=TEST>",
 		);
 	});
 
@@ -183,13 +199,10 @@ describe("apply", () => {
 			url: live<string | undefined>("http://old/"),
 			webhookRef: live("DSH_DISCORD_WEBHOOK_URL"),
 		};
-		let settle: () => void = () => undefined;
-		const loader = new Promise<void>((resolve) => {
-			settle = resolve;
-		});
-		hostModule.apply(createHost({ loader }), config);
+		const ctx = createHost({});
+		hostModule.apply(ctx, config);
 		config.url.set("http://new/");
-		settle();
+		ctx.ready();
 		await flush();
 
 		expect(JSON.parse(received[0]?.body ?? "").content).toBe(
@@ -197,19 +210,13 @@ describe("apply", () => {
 		);
 	});
 
-	test("Loader が落ち着くまで投稿しない", async () => {
-		let settle: () => void = () => undefined;
-		const loader = new Promise<void>((resolve) => {
-			settle = resolve;
-		});
-		hostModule.apply(
-			createHost({ advertised: "http://a/", loader }),
-			hostModule.Config({}),
-		);
+	test("Web GUI の起動通知までは投稿しない", async () => {
+		const ctx = createHost({});
+		hostModule.apply(ctx, hostModule.Config({}));
 		await flush();
 		expect(received).toHaveLength(0);
 
-		settle();
+		ctx.ready();
 		await flush();
 		expect(received).toHaveLength(1);
 	});
@@ -217,10 +224,7 @@ describe("apply", () => {
 	test("同じプロセスで組み直されても2度は投稿しない", async () => {
 		const root = {};
 		for (let i = 0; i < 2; i++) {
-			hostModule.apply(
-				createHost({ advertised: "http://a/", root }),
-				hostModule.Config({}),
-			);
+			start({ root }, hostModule.Config({}));
 			await flush();
 		}
 
@@ -228,11 +232,10 @@ describe("apply", () => {
 	});
 
 	test("参照名を差し替えられる", async () => {
-		hostModule.apply(
-			createHost({
-				advertised: "http://a/",
+		start(
+			{
 				credentials: { OTHER_HOOK: webhook },
-			}),
+			},
 			hostModule.Config({ webhookRef: "OTHER_HOOK" }),
 		);
 		await flush();
@@ -241,12 +244,11 @@ describe("apply", () => {
 	});
 
 	test("認証情報ストアが無い構成では起動環境から読む", async () => {
-		hostModule.apply(
-			createHost({
-				advertised: "http://a/",
+		start(
+			{
 				credentials: undefined,
 				env: { DSH_DISCORD_WEBHOOK_URL: webhook },
-			}),
+			},
 			hostModule.Config({}),
 		);
 		await flush();
@@ -256,10 +258,7 @@ describe("apply", () => {
 
 	test("Webhook が無ければ警告だけで投稿しない", async () => {
 		const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-		hostModule.apply(
-			createHost({ advertised: "http://a/", credentials: {} }),
-			hostModule.Config({}),
-		);
+		start({ credentials: {} }, hostModule.Config({}));
 		await flush();
 
 		expect(received).toHaveLength(0);
@@ -271,14 +270,22 @@ describe("apply", () => {
 	test("投稿に失敗しても例外を投げず警告する", async () => {
 		status = 500;
 		const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-		hostModule.apply(
-			createHost({ advertised: "http://a/" }),
-			hostModule.Config({}),
-		);
+		start({}, hostModule.Config({}));
 		await flush();
 
 		expect(warn).toHaveBeenCalledWith(
 			"dsh-discord-web-url: could not post to Discord: webhook responded 500",
+		);
+	});
+
+	test("Token Provider の入口が無ければ別の入口を投稿しない", async () => {
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+		start({ token: false }, hostModule.Config({}));
+		await flush();
+
+		expect(received).toHaveLength(0);
+		expect(warn).toHaveBeenCalledWith(
+			"dsh-discord-web-url: no token-bearing Web GUI URL to post; skipping",
 		);
 	});
 });

@@ -41,6 +41,7 @@
 		"registry": "https://registry.npmjs.org/"
 	},
 	"engines": {
+		"dsh": "^0.3.0-rc.2",
 		"node": ">=22.12.0"
 	},
 	"packageManager": "pnpm@10.34.6",
